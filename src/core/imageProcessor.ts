@@ -1,7 +1,15 @@
 import type { ImageAsset, PixelRect } from '@/types/editor'
 
+export const ASSET_DRAG_TYPE = 'application/x-li-pic-asset-id'
+
 export interface ImagePlacement extends PixelRect {
   scale: number
+}
+
+export interface ImageTransform {
+  scale: number
+  offsetX: number
+  offsetY: number
 }
 
 function createId(): string {
@@ -33,6 +41,37 @@ export function calculateCoverPlacement(
     width,
     height,
     scale,
+  }
+}
+
+export function constrainImageTransform(
+  imageWidth: number,
+  imageHeight: number,
+  target: PixelRect,
+  transform: ImageTransform,
+): ImageTransform {
+  const scale = Math.min(5, Math.max(1, transform.scale))
+  const centered = calculateCoverPlacement(
+    imageWidth,
+    imageHeight,
+    target,
+    scale,
+  )
+  const maxOffsetX = Math.max(
+    0,
+    (centered.width - target.width) / (2 * target.width),
+  )
+  const maxOffsetY = Math.max(
+    0,
+    (centered.height - target.height) / (2 * target.height),
+  )
+  const clampOffset = (value: number, maximum: number): number =>
+    maximum === 0 ? 0 : Math.min(maximum, Math.max(-maximum, value))
+
+  return {
+    scale,
+    offsetX: clampOffset(transform.offsetX, maxOffsetX),
+    offsetY: clampOffset(transform.offsetY, maxOffsetY),
   }
 }
 

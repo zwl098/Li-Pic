@@ -1,17 +1,60 @@
 <script setup lang="ts">
-import { CANVAS_RATIOS } from '@/core/layout'
+import { computed, ref, watch } from 'vue'
+
+import LayerSettingPanel from '@/components/LayerSettingPanel.vue'
+import {
+  CANVAS_RATIOS,
+  createCustomRatioId,
+  getCanvasRatio,
+} from '@/core/layout'
 import { useEditorStore } from '@/store/editor'
 
 const editor = useEditorStore()
+const customWidth = ref(7)
+const customHeight = ref(5)
+const isCustomRatio = computed(() => editor.canvas.ratioId.startsWith('custom:'))
+const hasOverlayLayer = computed(() =>
+  editor.layers.some(
+    (layer) =>
+      layer.id === editor.selectedLayerId &&
+      (layer.type === 'text' || layer.type === 'shape'),
+  ),
+)
+
+watch(
+  () => editor.canvas.ratioId,
+  (ratioId) => {
+    if (!ratioId.startsWith('custom:')) return
+    const ratio = getCanvasRatio(ratioId)
+    customWidth.value = ratio.width
+    customHeight.value = ratio.height
+  },
+  { immediate: true },
+)
 
 function numberValue(event: Event): number {
   return Number((event.target as HTMLInputElement).value)
+}
+
+function applyCustomRatio(): void {
+  editor.updateCanvas({
+    ratioId: createCustomRatioId(customWidth.value, customHeight.value),
+  })
+}
+
+function swapCustomRatio(): void {
+  const width = customWidth.value
+  customWidth.value = customHeight.value
+  customHeight.value = width
+  applyCustomRatio()
 }
 </script>
 
 <template>
   <aside aria-labelledby="settings-title">
-    <div>
+    <LayerSettingPanel />
+
+    <div :class="hasOverlayLayer ? 'mt-6 border-t border-slate-200 pt-6' : ''">
       <h2 id="settings-title" class="panel-title m-0">画布设置</h2>
       <p class="mb-0 mt-1 text-xs text-slate-400">调整比例和拼图样式</p>
     </div>
@@ -34,6 +77,54 @@ function numberValue(event: Event): number {
           {{ ratio.label }}
         </button>
       </div>
+
+      <form
+        class="mt-3 rounded-xl border p-3 transition"
+        :class="
+          isCustomRatio
+            ? 'border-brand-400 bg-brand-50/70'
+            : 'border-slate-200 bg-slate-50'
+        "
+        @submit.prevent="applyCustomRatio"
+      >
+        <div class="flex items-center justify-between">
+          <span class="control-label">自定义比例</span>
+          <button
+            type="button"
+            class="text-xs font-600 text-brand-600 hover:text-brand-700"
+            @click="swapCustomRatio"
+          >
+            交换宽高
+          </button>
+        </div>
+        <div class="mt-2 grid grid-cols-[1fr_auto_1fr_auto] items-center gap-2">
+          <input
+            v-model.number="customWidth"
+            class="min-w-0 rounded-lg border border-slate-200 bg-white px-2 py-2 text-center text-sm text-slate-700 outline-none focus:border-brand-500"
+            type="number"
+            min="1"
+            max="10000"
+            step="1"
+            aria-label="自定义宽度比例"
+          />
+          <span class="text-sm text-slate-400">:</span>
+          <input
+            v-model.number="customHeight"
+            class="min-w-0 rounded-lg border border-slate-200 bg-white px-2 py-2 text-center text-sm text-slate-700 outline-none focus:border-brand-500"
+            type="number"
+            min="1"
+            max="10000"
+            step="1"
+            aria-label="自定义高度比例"
+          />
+          <button
+            type="submit"
+            class="rounded-lg bg-brand-600 px-3 py-2 text-xs font-600 text-white transition hover:bg-brand-700"
+          >
+            应用
+          </button>
+        </div>
+      </form>
     </div>
 
     <div class="mt-6 space-y-5">

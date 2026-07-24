@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest'
 
 import {
   LAYOUT_TEMPLATES,
+  createCustomRatioId,
+  getAspectRatio,
+  getCanvasRatio,
   resolveSlotRect,
   validateTemplate,
 } from '@/core/layout'
@@ -29,5 +32,26 @@ describe('布局计算', () => {
 
   it('内置模板均符合归一化坐标约束', () => {
     expect(LAYOUT_TEMPLATES.every(validateTemplate)).toBe(true)
+  })
+
+  it('覆盖 1 到 16 张图片且模板 ID 唯一', () => {
+    const counts = new Set(LAYOUT_TEMPLATES.map((template) => template.imageCount))
+    const ids = LAYOUT_TEMPLATES.map((template) => template.id)
+
+    expect([...counts].sort((left, right) => left - right)).toEqual(
+      Array.from({ length: 16 }, (_, index) => index + 1),
+    )
+    expect(new Set(ids).size).toBe(ids.length)
+  })
+
+  it('支持创建和解析自定义画布比例', () => {
+    const ratioId = createCustomRatioId(1920, 1080)
+
+    expect(ratioId).toBe('custom:1920:1080')
+    expect(getCanvasRatio(ratioId)).toMatchObject({
+      width: 1920,
+      height: 1080,
+    })
+    expect(getAspectRatio(ratioId)).toBeCloseTo(16 / 9)
   })
 })

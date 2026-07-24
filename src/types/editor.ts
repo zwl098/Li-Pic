@@ -73,14 +73,19 @@ export interface TextLayer extends BaseLayer {
   fontSize: number
   color: string
   fontFamily: string
+  fontWeight: 400 | 500 | 600 | 700
+  textAlign: 'left' | 'center' | 'right'
 }
 
 export interface ShapeLayer extends BaseLayer {
   type: 'shape'
   shape: 'rectangle' | 'circle' | 'arrow'
   fill: string
+  fillEnabled: boolean
   stroke: string
   strokeWidth: number
+  strokeStyle: 'solid' | 'dashed'
+  opacity: number
 }
 
 export type Layer = ImageLayer | TextLayer | ShapeLayer

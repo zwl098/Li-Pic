@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
-import { calculateCoverPlacement } from '@/core/imageProcessor'
+import {
+  calculateCoverPlacement,
+  constrainImageTransform,
+} from '@/core/imageProcessor'
 
 describe('图片 cover 计算', () => {
   it('横图在方形槽位中按高度覆盖并居中裁剪', () => {
@@ -51,6 +54,21 @@ describe('图片 cover 计算', () => {
       width: 200,
       height: 200,
       scale: 2,
+    })
+  })
+
+  it('限制平移范围，避免槽位露出空白', () => {
+    expect(
+      constrainImageTransform(
+        400,
+        200,
+        { x: 0, y: 0, width: 100, height: 100 },
+        { scale: 1, offsetX: 2, offsetY: -2 },
+      ),
+    ).toEqual({
+      scale: 1,
+      offsetX: 0.5,
+      offsetY: 0,
     })
   })
 })

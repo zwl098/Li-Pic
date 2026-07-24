@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 
-import { processImageFiles } from '@/core/imageProcessor'
+import {
+  ASSET_DRAG_TYPE,
+  processImageFiles,
+} from '@/core/imageProcessor'
 import { useEditorStore } from '@/store/editor'
 
 const editor = useEditorStore()
@@ -34,6 +37,13 @@ function onInput(event: Event): void {
 function onDrop(event: DragEvent): void {
   isDragging.value = false
   if (event.dataTransfer?.files) void addFiles(event.dataTransfer.files)
+}
+
+function onAssetDragStart(event: DragEvent, assetId: string): void {
+  if (!event.dataTransfer) return
+  event.dataTransfer.effectAllowed = 'copy'
+  event.dataTransfer.setData(ASSET_DRAG_TYPE, assetId)
+  event.dataTransfer.setData('text/plain', assetId)
 }
 </script>
 
@@ -80,10 +90,17 @@ function onDrop(event: DragEvent): void {
       <div
         v-for="asset in editor.assets"
         :key="asset.id"
-        class="aspect-square overflow-hidden rounded-lg bg-slate-100"
+        class="aspect-square cursor-grab overflow-hidden rounded-lg bg-slate-100 ring-brand-500 transition hover:ring-2 active:cursor-grabbing"
         :title="asset.name"
+        draggable="true"
+        @dragstart="onAssetDragStart($event, asset.id)"
       >
-        <img :src="asset.url" :alt="asset.name" class="h-full w-full object-cover" />
+        <img
+          :src="asset.url"
+          :alt="asset.name"
+          class="pointer-events-none h-full w-full object-cover"
+          draggable="false"
+        />
       </div>
     </div>
   </section>

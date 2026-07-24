@@ -1,6 +1,6 @@
 # Li Pic
 
-纯前端在线图片拼接编辑器，使用 Vue 3、TypeScript、Vite、Pinia、UnoCSS 和 Canvas API 构建。
+纯前端在线图片拼接编辑器，使用 Vue 3、TypeScript、Vite、Pinia、UnoCSS、Reka UI 和 Canvas API 构建，图标与操作反馈分别采用 Lucide 和 Vue Sonner。
 
 ## 本地开发
 

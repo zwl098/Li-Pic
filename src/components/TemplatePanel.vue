@@ -1,53 +1,136 @@
 <script setup lang="ts">
+import { ref } from 'vue'
+import type { CSSProperties } from 'vue'
+import { ChevronRight } from '@lucide/vue'
+import {
+  CollapsibleContent,
+  CollapsibleRoot,
+  CollapsibleTrigger,
+} from 'reka-ui'
+
 import { LAYOUT_TEMPLATES } from '@/core/layout'
 import { useEditorStore } from '@/store/editor'
+import type { LayoutSlot } from '@/types/editor'
 
 const editor = useEditorStore()
+const isExpanded = ref(true)
+const templateGroups = Array.from({ length: 16 }, (_, index) => index + 1)
+  .map((imageCount) => ({
+    imageCount,
+    templates: LAYOUT_TEMPLATES.filter(
+      (template) => template.imageCount === imageCount,
+    ),
+  }))
+  .filter((group) => group.templates.length > 0)
+
+function slotPreviewStyle(targetSlot: LayoutSlot): CSSProperties {
+  return {
+    position: 'absolute',
+    boxSizing: 'border-box',
+    left: `${targetSlot.x * 100}%`,
+    top: `${targetSlot.y * 100}%`,
+    width: `${targetSlot.width * 100}%`,
+    height: `${targetSlot.height * 100}%`,
+    border: '2px solid #ffffff',
+    backgroundColor: '#a9c9f5',
+  }
+}
 </script>
 
 <template>
-  <section class="flex min-h-0 flex-col" aria-labelledby="template-title">
-    <div class="mb-4 flex items-center justify-between">
+  <CollapsibleRoot
+    v-model:open="isExpanded"
+    class="flex min-h-0 flex-col"
+    as="section"
+    aria-labelledby="template-title"
+  >
+    <div
+      class="flex items-center justify-between transition"
+      :class="isExpanded ? 'mb-4' : 'mb-0'"
+    >
       <div>
         <h2 id="template-title" class="panel-title m-0">布局模板</h2>
         <p class="mb-0 mt-1 text-xs text-slate-400">选择图片排列方式</p>
       </div>
-      <span class="rounded-full bg-slate-100 px-2 py-1 text-xs text-slate-500">
-        {{ LAYOUT_TEMPLATES.length }} 款
-      </span>
+      <CollapsibleTrigger as-child>
+        <button
+          type="button"
+          class="flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs text-slate-500 transition hover:bg-slate-100 hover:text-brand-600"
+          :aria-label="isExpanded ? '收起布局模板' : '展开布局模板'"
+        >
+          <span>{{ LAYOUT_TEMPLATES.length }} 款</span>
+          <ChevronRight
+            :size="16"
+            class="transition-transform"
+            :class="isExpanded ? 'rotate-90' : ''"
+          />
+        </button>
+      </CollapsibleTrigger>
     </div>
 
-    <div class="grid grid-cols-2 gap-3 overflow-y-auto pb-2">
-      <button
-        v-for="template in LAYOUT_TEMPLATES"
-        :key="template.id"
-        type="button"
-        class="group rounded-xl border bg-white p-2 text-left transition"
-        :class="
-          editor.templateId === template.id
-            ? 'border-brand-500 ring-2 ring-brand-500/15'
-            : 'border-slate-200 hover:border-slate-300'
-        "
-        :aria-pressed="editor.templateId === template.id"
-        @click="editor.setTemplate(template.id)"
+    <CollapsibleContent
+      id="template-options"
+      class="template-options space-y-5 pb-2"
+    >
+      <section
+        v-for="group in templateGroups"
+        :key="group.imageCount"
+        :aria-labelledby="`template-group-${group.imageCount}`"
       >
-        <span class="relative block aspect-square overflow-hidden rounded-lg bg-slate-100">
-          <span
-            v-for="targetSlot in template.slots"
-            :key="targetSlot.id"
-            class="absolute border border-white bg-slate-300 transition group-hover:bg-slate-400"
-            :style="{
-              left: `${targetSlot.x * 100}%`,
-              top: `${targetSlot.y * 100}%`,
-              width: `${targetSlot.width * 100}%`,
-              height: `${targetSlot.height * 100}%`,
-            }"
-          />
-        </span>
-        <span class="mt-2 block truncate text-xs font-500 text-slate-600">
-          {{ template.name }}
-        </span>
-      </button>
-    </div>
-  </section>
+        <h3
+          :id="`template-group-${group.imageCount}`"
+          class="mb-2 mt-0 text-xs font-700 text-brand-600"
+        >
+          {{ group.imageCount }} 张图片
+        </h3>
+
+        <div class="grid grid-cols-3 gap-3">
+          <button
+            v-for="template in group.templates"
+            :key="template.id"
+            type="button"
+            class="group aspect-square rounded-lg border bg-white p-1 transition"
+            :class="
+              editor.templateId === template.id
+                ? 'border-brand-500 ring-2 ring-brand-500/20'
+                : 'border-transparent hover:border-slate-300'
+            "
+            :title="template.name"
+            :aria-label="template.name"
+            :aria-pressed="editor.templateId === template.id"
+            @click="editor.setTemplate(template.id)"
+          >
+            <span
+              class="relative block h-full w-full overflow-hidden rounded bg-slate-50"
+            >
+              <span
+                v-for="targetSlot in template.slots"
+                :key="targetSlot.id"
+                :style="slotPreviewStyle(targetSlot)"
+              ></span>
+            </span>
+          </button>
+        </div>
+      </section>
+    </CollapsibleContent>
+  </CollapsibleRoot>
 </template>
+
+<style scoped>
+.template-options {
+  transform-origin: top;
+  animation: template-expand 160ms ease-out;
+}
+
+@keyframes template-expand {
+  from {
+    transform: translateY(-4px);
+    opacity: 0;
+  }
+
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+</style>
