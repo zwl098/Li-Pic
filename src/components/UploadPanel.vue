@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { Images, LoaderCircle, UploadCloud } from '@lucide/vue'
 
 import {
   ASSET_DRAG_TYPE,
@@ -53,11 +54,11 @@ function onAssetDragStart(event: DragEvent, assetId: string): void {
 
     <button
       type="button"
-      class="mt-3 w-full rounded-xl border-2 border-dashed px-3 py-5 text-center transition"
+      class="group mt-3 w-full rounded-xl border border-dashed px-3 py-5 text-center outline-none transition focus:ring-3 focus:ring-brand-500/12"
       :class="
         isDragging
-          ? 'border-brand-500 bg-brand-50 text-brand-700'
-          : 'border-slate-200 bg-slate-50 text-slate-500 hover:border-brand-400'
+          ? 'border-brand-400 bg-brand-50 text-brand-700'
+          : 'border-slate-300 bg-slate-50/70 text-slate-500 hover:border-brand-300 hover:bg-brand-50/40'
       "
       :disabled="isLoading"
       @click="input?.click()"
@@ -66,11 +67,14 @@ function onAssetDragStart(event: DragEvent, assetId: string): void {
       @dragleave.prevent="isDragging = false"
       @drop.prevent="onDrop"
     >
-      <span class="block text-2xl">{{ isLoading ? '…' : '+' }}</span>
+      <span class="mx-auto grid h-9 w-9 place-items-center rounded-lg bg-white text-slate-400 shadow-sm transition group-hover:text-brand-600">
+        <LoaderCircle v-if="isLoading" :size="19" class="animate-spin" />
+        <UploadCloud v-else :size="19" />
+      </span>
       <span class="mt-1 block text-sm font-500">
         {{ isLoading ? '正在读取图片' : '上传或拖入图片' }}
       </span>
-      <span class="mt-1 block text-xs text-slate-400">支持批量选择</span>
+      <span class="mt-1 block text-xs text-slate-400">支持批量选择与拖放</span>
     </button>
 
     <input
@@ -86,11 +90,21 @@ function onAssetDragStart(event: DragEvent, assetId: string): void {
       {{ errorMessage }}
     </p>
 
-    <div v-if="editor.assets.length" class="mt-3 grid grid-cols-3 gap-2">
+    <div v-if="editor.assets.length" class="mt-4">
+      <div class="mb-2 flex items-center justify-between">
+        <span class="flex items-center gap-1.5 text-xs font-600 text-slate-500">
+          <Images :size="14" />
+          素材
+        </span>
+        <span class="text-xs tabular-nums text-slate-400">
+          {{ editor.assets.length }} 张
+        </span>
+      </div>
+      <div class="grid grid-cols-3 gap-2">
       <div
         v-for="asset in editor.assets"
         :key="asset.id"
-        class="aspect-square cursor-grab overflow-hidden rounded-lg bg-slate-100 ring-brand-500 transition hover:ring-2 active:cursor-grabbing"
+        class="aspect-square cursor-grab overflow-hidden rounded-lg border border-slate-200 bg-slate-100 outline-none transition hover:border-brand-400 hover:ring-2 hover:ring-brand-500/10 active:cursor-grabbing"
         :title="asset.name"
         draggable="true"
         @dragstart="onAssetDragStart($event, asset.id)"
@@ -101,6 +115,7 @@ function onAssetDragStart(event: DragEvent, assetId: string): void {
           class="pointer-events-none h-full w-full object-cover"
           draggable="false"
         />
+      </div>
       </div>
     </div>
   </section>

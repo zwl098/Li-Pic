@@ -14,12 +14,6 @@ import {
   Trash2,
   Type,
 } from '@lucide/vue'
-import {
-  PopoverContent,
-  PopoverPortal,
-  PopoverRoot,
-  PopoverTrigger,
-} from 'reka-ui'
 import { toast } from 'vue-sonner'
 
 import { createExportBlob, downloadBlob } from '@/core/export'
@@ -31,6 +25,8 @@ import { useEditorStore } from '@/store/editor'
 import type { ExportFormat, ShapeLayer } from '@/types/editor'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import TextInputDialog from '@/components/ui/TextInputDialog.vue'
+import UiButton from '@/components/ui/UiButton.vue'
+import UiPopover from '@/components/ui/UiPopover.vue'
 
 defineProps<{
   leftCollapsed: boolean
@@ -91,9 +87,8 @@ function addShape(shape: ShapeLayer['shape']): void {
 
 <template>
   <header class="flex h-16 items-center gap-2 border-b border-slate-200/80 bg-white/95 px-3 backdrop-blur lg:gap-3 lg:px-5">
-    <button
-      type="button"
-      class="icon-button h-9 gap-1.5 border-transparent px-2.5 hover:bg-slate-100"
+    <UiButton
+      variant="toolbar"
       :aria-label="leftCollapsed ? '展开布局和素材面板' : '收起布局和素材面板'"
       :title="leftCollapsed ? '展开布局和素材面板' : '收起布局和素材面板'"
       @click="emit('toggleLeft')"
@@ -101,10 +96,10 @@ function addShape(shape: ShapeLayer['shape']): void {
       <PanelLeftOpen v-if="leftCollapsed" :size="18" />
       <PanelLeftClose v-else :size="18" />
       <span class="hidden text-xs sm:inline">布局</span>
-    </button>
+    </UiButton>
 
     <div class="mr-auto flex min-w-0 items-center gap-3">
-      <div class="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-brand-500 to-violet-600 text-sm font-700 text-white shadow-sm shadow-brand-500/25">
+      <div class="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-brand-500 to-sky-600 text-sm font-700 text-white shadow-sm shadow-brand-500/25">
         LP
       </div>
       <div class="hidden min-w-0 sm:block">
@@ -116,75 +111,84 @@ function addShape(shape: ShapeLayer['shape']): void {
     </div>
 
     <div class="hidden items-center gap-2 md:flex">
-      <button
-        type="button"
-        class="icon-button gap-2 border-transparent hover:bg-slate-100"
+      <UiButton
+        variant="toolbar"
         @click="textDialogOpen = true"
       >
         <Type :size="17" />
         <span>文字</span>
-      </button>
-      <PopoverRoot v-model:open="shapeMenuOpen">
-        <PopoverTrigger as-child>
-          <button
-            type="button"
-            class="icon-button gap-2 border-transparent hover:bg-slate-100"
-          >
+      </UiButton>
+      <UiPopover v-model:open="shapeMenuOpen">
+        <template #trigger>
+          <UiButton variant="toolbar">
             <Shapes :size="17" />
             <span>形状</span>
             <ChevronDown :size="14" class="text-slate-400" />
-          </button>
-        </PopoverTrigger>
-        <PopoverPortal>
-          <PopoverContent
-            side="bottom"
-            align="center"
-            :side-offset="10"
-            class="z-70 w-44 rounded-2xl border border-slate-200 bg-white p-2 shadow-xl outline-none"
-          >
+          </UiButton>
+        </template>
             <p class="mb-1 mt-0 px-2 py-1 text-xs font-600 text-slate-400">
               选择形状
             </p>
-            <button
-              type="button"
-              class="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm text-slate-600 transition hover:bg-brand-50 hover:text-brand-700"
+            <UiButton
+              variant="ghost"
+              block
+              class="justify-start"
               @click="addShape('rectangle')"
             >
               <Square :size="17" />
               方框
-            </button>
-            <button
-              type="button"
-              class="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm text-slate-600 transition hover:bg-brand-50 hover:text-brand-700"
+            </UiButton>
+            <UiButton
+              variant="ghost"
+              block
+              class="justify-start"
               @click="addShape('circle')"
             >
               <Circle :size="17" />
               圆形
-            </button>
-            <button
-              type="button"
-              class="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm text-slate-600 transition hover:bg-brand-50 hover:text-brand-700"
+            </UiButton>
+            <UiButton
+              variant="ghost"
+              block
+              class="justify-start"
               @click="addShape('arrow')"
             >
               <MoveRight :size="17" />
               箭头
-            </button>
-          </PopoverContent>
-        </PopoverPortal>
-      </PopoverRoot>
-      <button
-        type="button"
-        class="icon-button gap-2 border-transparent text-slate-500 hover:bg-red-50 hover:text-red-600"
+            </UiButton>
+      </UiPopover>
+      <UiButton
+        variant="ghost"
+        class="hover:bg-red-50 hover:text-red-600"
         @click="requestClearCanvas"
       >
         <Trash2 :size="17" />
         <span>清空</span>
-      </button>
+      </UiButton>
     </div>
 
-    <button
-      type="button"
-      class="icon-button h-9 gap-1.5 border-transparent px-2.5 hover:bg-slate-100"
+    <div class="flex gap-1">
+      <UiButton
+        variant="primary"
+        :disabled="isExporting"
+        @click="exportImage('image/png')"
+      >
+        <Download :size="16" />
+        {{ isExporting ? '导出中' : '导出 PNG' }}
+      </UiButton>
+      <UiButton
+        variant="secondary"
+        size="sm"
+        :disabled="isExporting"
+        aria-label="导出 JPG"
+        @click="exportImage('image/jpeg')"
+      >
+        JPG
+      </UiButton>
+    </div>
+
+    <UiButton
+      variant="toolbar"
       :aria-label="rightCollapsed ? '展开画布设置面板' : '收起画布设置面板'"
       :title="rightCollapsed ? '展开画布设置面板' : '收起画布设置面板'"
       @click="emit('toggleRight')"
@@ -192,28 +196,7 @@ function addShape(shape: ShapeLayer['shape']): void {
       <span class="hidden text-xs sm:inline">设置</span>
       <PanelRightOpen v-if="rightCollapsed" :size="18" />
       <PanelRightClose v-else :size="18" />
-    </button>
-
-    <div class="flex overflow-hidden rounded-xl bg-brand-600 shadow-sm shadow-brand-600/20">
-      <button
-        type="button"
-        class="flex items-center gap-2 bg-brand-600 px-3 py-2 text-xs font-600 text-white transition hover:bg-brand-700 disabled:opacity-50 sm:text-sm"
-        :disabled="isExporting"
-        @click="exportImage('image/png')"
-      >
-        <Download :size="16" />
-        {{ isExporting ? '导出中' : '导出 PNG' }}
-      </button>
-      <button
-        type="button"
-        class="border-l border-white/20 bg-brand-600 px-3 py-2 text-xs font-600 text-white transition hover:bg-brand-700 disabled:opacity-50"
-        :disabled="isExporting"
-        aria-label="导出 JPG"
-        @click="exportImage('image/jpeg')"
-      >
-        JPG
-      </button>
-    </div>
+    </UiButton>
   </header>
 
   <TextInputDialog v-model:open="textDialogOpen" @submit="addText" />

@@ -8,6 +8,7 @@ import {
   CollapsibleTrigger,
 } from 'reka-ui'
 
+import UiButton from '@/components/ui/UiButton.vue'
 import { LAYOUT_TEMPLATES } from '@/core/layout'
 import { useEditorStore } from '@/store/editor'
 import type { LayoutSlot } from '@/types/editor'
@@ -32,7 +33,7 @@ function slotPreviewStyle(targetSlot: LayoutSlot): CSSProperties {
     width: `${targetSlot.width * 100}%`,
     height: `${targetSlot.height * 100}%`,
     border: '2px solid #ffffff',
-    backgroundColor: '#a9c9f5',
+    backgroundColor: '#bfdbfe',
   }
 }
 </script>
@@ -53,9 +54,9 @@ function slotPreviewStyle(targetSlot: LayoutSlot): CSSProperties {
         <p class="mb-0 mt-1 text-xs text-slate-400">选择图片排列方式</p>
       </div>
       <CollapsibleTrigger as-child>
-        <button
-          type="button"
-          class="flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs text-slate-500 transition hover:bg-slate-100 hover:text-brand-600"
+        <UiButton
+          variant="ghost"
+          size="sm"
           :aria-label="isExpanded ? '收起布局模板' : '展开布局模板'"
         >
           <span>{{ LAYOUT_TEMPLATES.length }} 款</span>
@@ -64,7 +65,7 @@ function slotPreviewStyle(targetSlot: LayoutSlot): CSSProperties {
             class="transition-transform"
             :class="isExpanded ? 'rotate-90' : ''"
           />
-        </button>
+        </UiButton>
       </CollapsibleTrigger>
     </div>
 
@@ -89,11 +90,11 @@ function slotPreviewStyle(targetSlot: LayoutSlot): CSSProperties {
             v-for="template in group.templates"
             :key="template.id"
             type="button"
-            class="group aspect-square rounded-lg border bg-white p-1 transition"
+            class="group aspect-square rounded-lg border bg-white p-1.5 outline-none transition focus:ring-3 focus:ring-brand-500/12"
             :class="
               editor.templateId === template.id
-                ? 'border-brand-500 ring-2 ring-brand-500/20'
-                : 'border-transparent hover:border-slate-300'
+                ? 'border-brand-400 bg-brand-50 ring-2 ring-brand-500/12'
+                : 'border-slate-100 hover:border-slate-300 hover:bg-slate-50'
             "
             :title="template.name"
             :aria-label="template.name"

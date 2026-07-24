@@ -40,12 +40,15 @@ function drawEmptySlot(context: CanvasRenderingContext2D, rect: PixelRect): void
   const iconSize = Math.min(rect.width, rect.height) * 0.16
   context.strokeStyle = '#94a3b8'
   context.lineWidth = Math.max(1.5, iconSize * 0.08)
-  context.strokeRect(
-    rect.x + (rect.width - iconSize) / 2,
-    rect.y + (rect.height - iconSize) / 2,
-    iconSize,
-    iconSize * 0.76,
-  )
+  context.lineCap = 'round'
+  const centerX = rect.x + rect.width / 2
+  const centerY = rect.y + rect.height / 2
+  context.beginPath()
+  context.moveTo(centerX - iconSize / 2, centerY)
+  context.lineTo(centerX + iconSize / 2, centerY)
+  context.moveTo(centerX, centerY - iconSize / 2)
+  context.lineTo(centerX, centerY + iconSize / 2)
+  context.stroke()
 }
 
 function applyLayerTransform(

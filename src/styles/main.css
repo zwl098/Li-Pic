@@ -1,4 +1,9 @@
 :root {
+  --ui-border: #e2e8f0;
+  --ui-border-hover: #cbd5e1;
+  --ui-focus: rgb(99 102 241 / 14%);
+  --ui-shadow-popover:
+    0 12px 32px rgb(15 23 42 / 12%), 0 2px 8px rgb(15 23 42 / 6%);
   color: #0f172a;
   background: #f1f5f9;
   font-family:
@@ -33,4 +38,23 @@ button {
 
 button:disabled {
   cursor: not-allowed;
+}
+
+::selection {
+  color: #1e3a8a;
+  background: #dbeafe;
+}
+
+input[type="color"]::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+input[type="color"]::-webkit-color-swatch {
+  border: 0;
+  border-radius: 6px;
+}
+
+input[type="color"]::-moz-color-swatch {
+  border: 0;
+  border-radius: 6px;
 }

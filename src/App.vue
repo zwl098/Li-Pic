@@ -72,7 +72,7 @@ onBeforeUnmount(() => {
       }"
     >
       <aside
-        class="left-panel border-r border-slate-200 bg-white p-4"
+        class="left-panel border-r border-slate-200 bg-white/98 p-4"
         :class="{ 'is-collapsed': leftCollapsed }"
       >
         <TemplatePanel />
@@ -82,7 +82,7 @@ onBeforeUnmount(() => {
       <EditorCanvas class="canvas-panel" />
 
       <SettingPanel
-        class="right-panel border-l border-slate-200 bg-white p-5"
+        class="right-panel border-l border-slate-200 bg-white/98 p-4"
         :class="{ 'is-collapsed': rightCollapsed }"
       />
 
@@ -95,7 +95,11 @@ onBeforeUnmount(() => {
       ></button>
     </div>
 
-    <Toaster position="top-center" rich-colors close-button />
+    <Toaster
+      position="top-center"
+      close-button
+      :toast-options="{ duration: 2400 }"
+    />
   </div>
 </template>
 
