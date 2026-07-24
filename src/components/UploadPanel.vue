@@ -1,0 +1,90 @@
+<script setup lang="ts">
+import { ref } from 'vue'
+
+import { processImageFiles } from '@/core/imageProcessor'
+import { useEditorStore } from '@/store/editor'
+
+const editor = useEditorStore()
+const input = ref<HTMLInputElement | null>(null)
+const isDragging = ref(false)
+const isLoading = ref(false)
+const errorMessage = ref('')
+
+async function addFiles(files: Iterable<File>): Promise<void> {
+  const candidates = [...files]
+  if (candidates.length === 0) return
+
+  isLoading.value = true
+  errorMessage.value = ''
+  try {
+    editor.addAssets(await processImageFiles(candidates))
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '图片读取失败'
+  } finally {
+    isLoading.value = false
+  }
+}
+
+function onInput(event: Event): void {
+  const target = event.target as HTMLInputElement
+  if (target.files) void addFiles(target.files)
+  target.value = ''
+}
+
+function onDrop(event: DragEvent): void {
+  isDragging.value = false
+  if (event.dataTransfer?.files) void addFiles(event.dataTransfer.files)
+}
+</script>
+
+<template>
+  <section class="mt-6 border-t border-slate-100 pt-5" aria-labelledby="upload-title">
+    <h2 id="upload-title" class="panel-title m-0">我的图片</h2>
+
+    <button
+      type="button"
+      class="mt-3 w-full rounded-xl border-2 border-dashed px-3 py-5 text-center transition"
+      :class="
+        isDragging
+          ? 'border-brand-500 bg-brand-50 text-brand-700'
+          : 'border-slate-200 bg-slate-50 text-slate-500 hover:border-brand-400'
+      "
+      :disabled="isLoading"
+      @click="input?.click()"
+      @dragenter.prevent="isDragging = true"
+      @dragover.prevent="isDragging = true"
+      @dragleave.prevent="isDragging = false"
+      @drop.prevent="onDrop"
+    >
+      <span class="block text-2xl">{{ isLoading ? '…' : '+' }}</span>
+      <span class="mt-1 block text-sm font-500">
+        {{ isLoading ? '正在读取图片' : '上传或拖入图片' }}
+      </span>
+      <span class="mt-1 block text-xs text-slate-400">支持批量选择</span>
+    </button>
+
+    <input
+      ref="input"
+      class="hidden"
+      type="file"
+      accept="image/*"
+      multiple
+      @change="onInput"
+    />
+
+    <p v-if="errorMessage" class="mb-0 mt-2 text-xs text-red-500">
+      {{ errorMessage }}
+    </p>
+
+    <div v-if="editor.assets.length" class="mt-3 grid grid-cols-3 gap-2">
+      <div
+        v-for="asset in editor.assets"
+        :key="asset.id"
+        class="aspect-square overflow-hidden rounded-lg bg-slate-100"
+        :title="asset.name"
+      >
+        <img :src="asset.url" :alt="asset.name" class="h-full w-full object-cover" />
+      </div>
+    </div>
+  </section>
+</template>

@@ -1,0 +1,35 @@
+{
+  "name": "li-pic",
+  "version": "1.0.0",
+  "description": "纯前端在线图片拼接编辑器",
+  "type": "module",
+  "private": true,
+  "packageManager": "pnpm@10.2.1",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc --noEmit -p tsconfig.app.json && vite build",
+    "preview": "vite preview",
+    "typecheck": "vue-tsc --noEmit -p tsconfig.app.json",
+    "test": "vitest run"
+  },
+  "keywords": [
+    "photo-collage",
+    "canvas",
+    "vue"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "pinia": "^4.0.2",
+    "vue": "^3.5.40"
+  },
+  "devDependencies": {
+    "@types/node": "^26.1.1",
+    "@vitejs/plugin-vue": "^6.0.8",
+    "@vue/tsconfig": "^0.9.1",
+    "typescript": "^6.0.3",
+    "unocss": "^66.7.5",
+    "vite": "^8.1.5",
+    "vitest": "^4.1.10",
+    "vue-tsc": "^3.3.8"
+  }
+}
