@@ -9,6 +9,8 @@
     "dev": "vite --host",
     "build": "vue-tsc --noEmit -p tsconfig.app.json && vite build",
     "preview": "vite preview",
+    "preview:worker": "pnpm build && wrangler dev",
+    "deploy": "pnpm build && wrangler deploy",
     "typecheck": "vue-tsc --noEmit -p tsconfig.app.json",
     "test": "vitest run"
   },
@@ -33,6 +35,7 @@
     "unocss": "^66.7.5",
     "vite": "^8.1.5",
     "vitest": "^4.1.10",
-    "vue-tsc": "^3.3.8"
+    "vue-tsc": "^3.3.8",
+    "wrangler": "^4.171.1"
   }
 }
