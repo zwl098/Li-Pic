@@ -3,7 +3,7 @@ import {
   constrainImageTransform,
   ImageResourceCache,
 } from '@/core/imageProcessor'
-import { resolveSlotRect } from '@/core/layout'
+import { resolveCanvasSlotRect } from '@/core/layout'
 import type {
   ImageLayer,
   PixelRect,
@@ -16,6 +16,7 @@ export interface RenderDimensions {
   width: number
   height: number
   pixelRatio?: number
+  showPlaceholders?: boolean
 }
 
 function roundedRectPath(
@@ -33,13 +34,13 @@ function roundedRectPath(
   context.roundRect(rect.x, rect.y, rect.width, rect.height, resolvedRadius)
 }
 
-function drawEmptySlot(context: CanvasRenderingContext2D, rect: PixelRect): void {
-  context.fillStyle = '#e2e8f0'
+function drawEmptySlot(context: CanvasRenderingContext2D, rect: PixelRect, showBackground: boolean): void {
+  context.fillStyle = showBackground ? 'rgb(241 242 244 / 30%)' : '#f1f2f4'
   context.fillRect(rect.x, rect.y, rect.width, rect.height)
 
-  const iconSize = Math.min(rect.width, rect.height) * 0.16
-  context.strokeStyle = '#94a3b8'
-  context.lineWidth = Math.max(1.5, iconSize * 0.08)
+  const iconSize = Math.min(20, Math.min(rect.width, rect.height) * 0.25)
+  context.strokeStyle = '#344357'
+  context.lineWidth = 1.5
   context.lineCap = 'round'
   const centerX = rect.x + rect.width / 2
   const centerY = rect.y + rect.height / 2
@@ -49,6 +50,42 @@ function drawEmptySlot(context: CanvasRenderingContext2D, rect: PixelRect): void
   context.moveTo(centerX, centerY - iconSize / 2)
   context.lineTo(centerX, centerY + iconSize / 2)
   context.stroke()
+}
+
+function drawWatermark(
+  context: CanvasRenderingContext2D,
+  { watermark }: RenderScene['canvas'],
+  width: number,
+  height: number,
+  scale: number,
+): void {
+  const text = watermark.text.trim()
+  if (!watermark.enabled || !text) return
+
+  context.save()
+  const size = Math.max(1, watermark.fontSize * scale)
+  const spacing = { sparse: 1.5, medium: 1, dense: 0.7 }[watermark.density]
+  context.globalAlpha = watermark.opacity
+  context.font = `600 ${size}px sans-serif`
+  context.fillStyle = '#172333'
+  context.textAlign = 'center'
+  context.textBaseline = 'middle'
+  context.translate(width / 2, height / 2)
+  const angle = watermark.angle * Math.PI / 180
+  context.rotate(angle)
+
+  const textWidth = context.measureText(text).width
+  const stepX = Math.max(24, textWidth + size * 4 * spacing)
+  const stepY = Math.max(16, size * 5 * spacing)
+  const boundX = (Math.abs(Math.cos(angle)) * width + Math.abs(Math.sin(angle)) * height + textWidth) / 2
+  const boundY = (Math.abs(Math.sin(angle)) * width + Math.abs(Math.cos(angle)) * height + size) / 2
+  for (let row = -Math.ceil(boundY / stepY); row <= boundY / stepY; row++) {
+    const offset = row % 2 === 0 ? 0 : stepX / 2
+    for (let x = -Math.ceil((boundX + offset) / stepX) * stepX + offset; x <= boundX; x += stepX) {
+      context.fillText(text, x, row * stepY)
+    }
+  }
+  context.restore()
 }
 
 function applyLayerTransform(
@@ -145,6 +182,19 @@ export async function renderScene(
   const height = Math.max(1, dimensions.height)
   const targetWidth = Math.round(width * pixelRatio)
   const targetHeight = Math.round(height * pixelRatio)
+  const assetById = new Map(scene.assets.map((asset) => [asset.id, asset]))
+  const imageLayers = scene.layers.filter(
+    (layer): layer is ImageLayer => layer.type === 'image' && layer.visible,
+  )
+  const imageSources = new Set(
+    imageLayers.flatMap((layer) => assetById.get(layer.assetId)?.url ?? []),
+  )
+  const background = scene.canvas.backgroundImage
+  if (background) imageSources.add(background.url)
+
+  const decodedImages = new Map(await Promise.all(
+    [...imageSources].map(async (url) => [url, await imageCache.get(url).catch(() => undefined)] as const),
+  ))
 
   if (canvas.width !== targetWidth || canvas.height !== targetHeight) {
     canvas.width = targetWidth
@@ -160,36 +210,27 @@ export async function renderScene(
   context.fillRect(0, 0, width, height)
   context.imageSmoothingEnabled = true
   context.imageSmoothingQuality = 'high'
+  const backgroundImage = background && decodedImages.get(background.url)
+  if (background && backgroundImage) {
+    const placement = calculateCoverPlacement(background.width, background.height, { x: 0, y: 0, width, height })
+    context.drawImage(backgroundImage, placement.x, placement.y, placement.width, placement.height)
+  }
 
   const styleScale = Math.min(width, height) / 600
-  const imageLayers = scene.layers.filter(
-    (layer): layer is ImageLayer => layer.type === 'image' && layer.visible,
-  )
+  const imagesBySlot = new Map(imageLayers.map((layer) => [layer.slotId, layer]))
 
   for (const targetSlot of scene.template.slots) {
-    const rect = resolveSlotRect(
-      targetSlot,
-      width,
-      height,
-      scene.canvas.gap * styleScale,
-    )
-    const imageLayer = imageLayers.find((layer) => layer.slotId === targetSlot.id)
-    const asset = imageLayer
-      ? scene.assets.find((item) => item.id === imageLayer.assetId)
-      : undefined
+    const rect = resolveCanvasSlotRect(targetSlot, width, height, scene.canvas, scene.template.grid)
+    if (rect.width <= 0 || rect.height <= 0) continue
+    const imageLayer = imagesBySlot.get(targetSlot.id)
+    const asset = imageLayer ? assetById.get(imageLayer.assetId) : undefined
+    const image = asset && decodedImages.get(asset.url)
 
     context.save()
     roundedRectPath(context, rect, scene.canvas.radius * styleScale)
     context.clip()
 
-    if (!asset || !imageLayer) {
-      drawEmptySlot(context, rect)
-      context.restore()
-      continue
-    }
-
-    try {
-      const image = await imageCache.get(asset.url)
+    if (asset && imageLayer && image) {
       const transform = constrainImageTransform(asset.width, asset.height, rect, {
         scale: imageLayer.scale,
         offsetX: imageLayer.offsetX,
@@ -210,8 +251,8 @@ export async function renderScene(
         placement.width,
         placement.height,
       )
-    } catch {
-      drawEmptySlot(context, rect)
+    } else if (dimensions.showPlaceholders) {
+      drawEmptySlot(context, rect, Boolean(backgroundImage) || scene.canvas.backgroundColor !== '#ffffff')
     }
 
     context.restore()
@@ -225,4 +266,5 @@ export async function renderScene(
       drawShapeLayer(context, layer, width, height, styleScale)
     }
   }
+  drawWatermark(context, scene.canvas, width, height, styleScale)
 }

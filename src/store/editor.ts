@@ -1,24 +1,31 @@
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 
-import { getTemplate } from '@/core/layout'
+import { type CustomLayout, toCustomTemplate } from '@/core/customLayout'
+import { getTemplate, LAYOUT_TEMPLATES } from '@/core/layout'
+import { PREFERENCES_KEY, restoreCanvasSettings } from '@/core/preferences'
 import type {
   CanvasSettings,
   EditorSnapshot,
   ImageAsset,
   ImageLayer,
+  LayoutTemplate,
   Layer,
   RenderScene,
   ShapeLayer,
   TextLayer,
 } from '@/types/editor'
 
-const DEFAULT_CANVAS: CanvasSettings = {
-  ratioId: '1:1',
-  gap: 10,
-  radius: 8,
-  backgroundColor: '#ffffff',
-  shadow: false,
+function defaultCanvas(): CanvasSettings {
+  return {
+    ratioId: '1:1',
+    gap: 10,
+    radius: 8,
+    backgroundColor: '#ffffff',
+    borders: [0, 0, 0, 0],
+    backgroundImage: null,
+    watermark: { enabled: false, text: '', fontSize: 20, opacity: 0.15, angle: -30, density: 'medium' },
+  }
 }
 
 function createId(prefix: string): string {
@@ -30,13 +37,33 @@ function createId(prefix: string): string {
 }
 
 export const useEditorStore = defineStore('editor', () => {
-  const templateId = ref('four-grid')
+  const templateId = ref('single')
+  const customLayout = ref<CustomLayout | null>(null)
+  const adjustedTemplate = ref<LayoutTemplate | null>(null)
   const assets = ref<ImageAsset[]>([])
   const layers = ref<Layer[]>([])
-  const canvas = ref<CanvasSettings>({ ...DEFAULT_CANVAS })
+  const canvas = ref<CanvasSettings>(defaultCanvas())
   const selectedLayerId = ref<string | null>(null)
+  const exportFormat = ref<'high' | 'standard' | 'png'>('high')
+  try {
+    const saved = typeof localStorage !== 'undefined' ? JSON.parse(localStorage.getItem(PREFERENCES_KEY) ?? 'null') : null
+    if (saved?.version === 1) {
+      canvas.value = restoreCanvasSettings(saved.canvas, defaultCanvas())
+      if (saved.exportFormat === 'high' || saved.exportFormat === 'standard' || saved.exportFormat === 'png') exportFormat.value = saved.exportFormat
+    }
+  } catch { /* Ignore unavailable storage or invalid preferences. */ }
+  watch([canvas, exportFormat], () => {
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.setItem(PREFERENCES_KEY, JSON.stringify({ version: 1,
+        canvas: { ...canvas.value, backgroundImage: null }, exportFormat: exportFormat.value }))
+    } catch { /* Editing remains available when browser storage is full or disabled. */ }
+  }, { deep: true })
 
-  const selectedTemplate = computed(() => getTemplate(templateId.value))
+  const selectedTemplate = computed(() =>
+    adjustedTemplate.value ?? (templateId.value === 'custom' && customLayout.value
+      ? toCustomTemplate(customLayout.value)
+      : getTemplate(templateId.value)),
+  )
   const scene = computed<RenderScene>(() => ({
     template: selectedTemplate.value,
     assets: assets.value,
@@ -64,35 +91,65 @@ export const useEditorStore = defineStore('editor', () => {
     }
   }
 
-  function reflowImages(): void {
+  function reflowImages(previousSlotIds: string[]): void {
     const nonImageLayers = layers.value.filter((layer) => layer.type !== 'image')
-    const previousImages = new Map(
+    const imagesBySlot = new Map(
       layers.value
         .filter((layer): layer is ImageLayer => layer.type === 'image')
-        .map((layer) => [layer.assetId, layer]),
+        .map((layer) => [layer.slotId, layer]),
     )
+    const previousImages = previousSlotIds.flatMap((slotId) => {
+      const image = imagesBySlot.get(slotId)
+      return image ? [image] : []
+    })
 
     const imageLayers = selectedTemplate.value.slots.flatMap((targetSlot, index) => {
-      const asset = assets.value[index]
-      if (!asset) return []
-
-      const previous = previousImages.get(asset.id)
-      const next = createImageLayer(asset, targetSlot.id)
-      if (previous) {
-        next.id = previous.id
-        next.scale = previous.scale
-        next.offsetX = previous.offsetX
-        next.offsetY = previous.offsetY
-      }
-      return [next]
+      const previous = previousImages[index]
+      if (!previous) return []
+      const { id: slotId, ...geometry } = targetSlot
+      return [{ ...previous, ...geometry, slotId }]
     })
 
     layers.value = [...imageLayers, ...nonImageLayers]
+    if (!layers.value.some((layer) => layer.id === selectedLayerId.value)) selectedLayerId.value = null
   }
 
   function setTemplate(nextTemplateId: string): void {
-    templateId.value = getTemplate(nextTemplateId).id
-    reflowImages()
+    const next = nextTemplateId === 'custom' && customLayout.value ? 'custom' : getTemplate(nextTemplateId).id
+    if (templateId.value === next && !adjustedTemplate.value) return
+    const previousSlotIds = selectedTemplate.value.slots.map((slot) => slot.id)
+    adjustedTemplate.value = null
+    templateId.value = next
+    reflowImages(previousSlotIds)
+  }
+
+  function applyCustomLayout(layout: CustomLayout): void {
+    const previousSlotIds = selectedTemplate.value.slots.map((slot) => slot.id)
+    adjustedTemplate.value = null
+    customLayout.value = layout
+    templateId.value = 'custom'
+    reflowImages(previousSlotIds)
+  }
+
+  function adjustTemplateSlots(slots: LayoutTemplate['slots']): void {
+    const { grid: _grid, ...template } = selectedTemplate.value
+    adjustedTemplate.value = { ...template, slots }
+    for (const layer of layers.value) {
+      if (layer.type !== 'image') continue
+      const slot = slots.find((item) => item.id === layer.slotId)
+      if (slot) { const { id: _id, ...geometry } = slot; Object.assign(layer, geometry) }
+    }
+  }
+
+  function shuffleImages(): void {
+    const slots = selectedTemplate.value.slots.filter((slot) =>
+      layers.value.some((layer) => layer.type === 'image' && layer.slotId === slot.id),
+    )
+    for (let index = slots.length - 1; index > 0; index--) {
+      const other = Math.floor(Math.random() * (index + 1))
+      moveImageBetweenSlots(slots[index]!.id, slots[other]!.id)
+    }
+    selectedLayerId.value = null
   }
 
   function addAssets(nextAssets: ImageAsset[]): void {
@@ -118,6 +175,26 @@ export const useEditorStore = defineStore('editor', () => {
   function addAssetsToLibrary(nextAssets: ImageAsset[]): void {
     const knownIds = new Set(assets.value.map((asset) => asset.id))
     assets.value.push(...nextAssets.filter((asset) => !knownIds.has(asset.id)))
+  }
+
+  function importAssets(nextAssets: ImageAsset[], targetSlotId?: string): void {
+    if (!nextAssets.length) return
+    const empty = !layers.value.some((layer) => layer.type === 'image')
+    if (empty) {
+      const count = Math.min(16, nextAssets.length)
+      const template = LAYOUT_TEMPLATES.find((item) => item.imageCount === count)
+      if (template) setTemplate(template.id)
+      addAssets(nextAssets)
+    } else if (targetSlotId) {
+      const [first, ...remaining] = nextAssets
+      if (first) {
+        addAssetsToLibrary([first])
+        assignAssetToSlot(first.id, targetSlotId)
+      }
+      addAssets(remaining)
+    } else {
+      addAssets(nextAssets)
+    }
   }
 
   function assignAssetToSlot(assetId: string, slotId: string): void {
@@ -191,6 +268,10 @@ export const useEditorStore = defineStore('editor', () => {
 
   function updateCanvas(patch: Partial<CanvasSettings>): void {
     canvas.value = { ...canvas.value, ...patch }
+  }
+
+  function resetCanvas(): void {
+    canvas.value = defaultCanvas()
   }
 
   function selectLayer(layerId: string | null): void {
@@ -291,6 +372,11 @@ export const useEditorStore = defineStore('editor', () => {
     }
   }
 
+  function updateOverlayGeometry(layerId: string, geometry: { x: number; y: number; width: number; height: number; rotate?: number }): void {
+    const layer = layers.value.find((item) => item.id === layerId && item.type !== 'image')
+    if (layer && Object.values(geometry).every(Number.isFinite) && geometry.width > 0 && geometry.height > 0) Object.assign(layer, geometry)
+  }
+
   function removeLayer(layerId: string): void {
     layers.value = layers.value.filter((layer) => layer.id !== layerId)
     if (selectedLayerId.value === layerId) selectedLayerId.value = null
@@ -371,29 +457,41 @@ export const useEditorStore = defineStore('editor', () => {
   }
 
   function snapshot(): EditorSnapshot {
-    return structuredClone({
+    return {
       templateId: templateId.value,
-      assets: assets.value,
-      layers: layers.value,
-      canvas: canvas.value,
+      assets: assets.value.map((asset) => ({ ...asset })),
+      layers: layers.value.map((layer) => ({ ...layer })),
+      canvas: {
+        ...canvas.value,
+        borders: [...canvas.value.borders],
+        watermark: { ...canvas.value.watermark },
+        backgroundImage: canvas.value.backgroundImage ? { ...canvas.value.backgroundImage } : null,
+      },
       selectedLayerId: selectedLayerId.value,
-    })
+    }
   }
 
   return {
     templateId,
+    customLayout,
     assets,
     layers,
     canvas,
     selectedLayerId,
+    exportFormat,
     selectedTemplate,
     scene,
     setTemplate,
+    applyCustomLayout,
+    adjustTemplateSlots,
+    shuffleImages,
     addAssets,
     addAssetsToLibrary,
+    importAssets,
     assignAssetToSlot,
     moveImageBetweenSlots,
     updateCanvas,
+    resetCanvas,
     selectLayer,
     updateImageTransform,
     resetImageTransform,
@@ -401,6 +499,7 @@ export const useEditorStore = defineStore('editor', () => {
     addShape,
     moveOverlayLayer,
     scaleOverlayLayer,
+    updateOverlayGeometry,
     removeLayer,
     updateTextLayer,
     updateShapeLayer,

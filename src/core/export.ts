@@ -49,6 +49,13 @@ export async function createExportBlob(
   return canvasToBlob(canvas, options.format, options.quality ?? 0.92)
 }
 
+export function copyImageBlob(blob: Promise<Blob>): Promise<void> {
+  if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') {
+    return Promise.reject(new Error('当前浏览器无法复制图片，请使用下载'))
+  }
+  return navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
+}
+
 export function downloadBlob(
   blob: Blob,
   filename = `li-pic-${Date.now()}.${blob.type === 'image/png' ? 'png' : 'jpg'}`,
@@ -57,6 +64,8 @@ export function downloadBlob(
   const anchor = document.createElement('a')
   anchor.href = url
   anchor.download = filename
+  document.body.appendChild(anchor)
   anchor.click()
-  window.setTimeout(() => URL.revokeObjectURL(url), 0)
+  anchor.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }

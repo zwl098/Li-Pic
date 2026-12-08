@@ -16,12 +16,18 @@ export interface LayoutSlot extends NormalizedRect {
   id: string
 }
 
+export interface GridDimensions {
+  rows: number
+  columns: number
+}
+
 export interface LayoutTemplate {
   id: string
   name: string
   imageCount: number
   ratio: string
   slots: LayoutSlot[]
+  grid?: GridDimensions
 }
 
 export interface CanvasRatio {
@@ -31,12 +37,25 @@ export interface CanvasRatio {
   height: number
 }
 
+export type CanvasBorders = [top: number, right: number, bottom: number, left: number]
+
+export interface WatermarkSettings {
+  enabled: boolean
+  text: string
+  fontSize: number
+  opacity: number
+  angle: number
+  density: 'sparse' | 'medium' | 'dense'
+}
+
 export interface CanvasSettings {
   ratioId: string
   gap: number
   radius: number
   backgroundColor: string
-  shadow: boolean
+  borders: CanvasBorders
+  backgroundImage: ImageAsset | null
+  watermark: WatermarkSettings
 }
 
 export interface ImageAsset {

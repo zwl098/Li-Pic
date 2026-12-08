@@ -18,6 +18,53 @@ function asset(id: string): ImageAsset {
 describe('画布槽位图片操作', () => {
   beforeEach(() => setActivePinia(createPinia()))
 
+  it('空画布导入时按数量匹配布局并保留标注', () => {
+    const editor = useEditorStore()
+    editor.addText('保留标注')
+    editor.importAssets([asset('a'), asset('b'), asset('c')], 'slot-1')
+    expect(editor.selectedTemplate.imageCount).toBe(3)
+    expect(editor.layers.filter((item) => item.type === 'image')).toHaveLength(3)
+    expect(editor.layers.some((item) => item.type === 'text')).toBe(true)
+  })
+
+  it('已有图片时导入不换布局，替换只作用于目标格，溢出保留素材', () => {
+    const editor = useEditorStore()
+    editor.importAssets([asset('a'), asset('b')])
+    const template = editor.templateId
+    editor.importAssets([asset('c'), asset('d')], 'slot-2')
+    expect(editor.templateId).toBe(template)
+    expect(editor.layers.filter((item) => item.type === 'image').map((item) => item.assetId)).toEqual(['a', 'c'])
+    expect(editor.assets).toHaveLength(4)
+    editor.removeLayer(editor.layers.find((item) => item.type === 'image')!.id)
+    expect(editor.assets).toHaveLength(4)
+  })
+
+  it('超过16张时使用16格且所有图片保留在素材库', () => {
+    const editor = useEditorStore()
+    editor.importAssets(Array.from({ length: 18 }, (_, index) => asset(String(index))))
+    expect(editor.selectedTemplate.imageCount).toBe(16)
+    expect(editor.layers).toHaveLength(16)
+    expect(editor.assets).toHaveLength(18)
+  })
+
+  it('重新选择当前预设可还原分割线，同时保留图片和裁切', () => {
+    const editor = useEditorStore()
+    editor.setTemplate('two-columns')
+    editor.addAssets([asset('first'), asset('second')])
+    const image = editor.layers.find((layer) => layer.type === 'image')!
+    editor.updateImageTransform(image.id, { scale: 2, offsetX: .1 })
+    const originalSlots = editor.selectedTemplate.slots.map((slot) => ({ ...slot }))
+    editor.adjustTemplateSlots(originalSlots.map((slot, index) => index === 0
+      ? { ...slot, width: .7 } : { ...slot, x: .7, width: .3 }))
+
+    editor.setTemplate('two-columns')
+
+    expect(editor.selectedTemplate.slots).toEqual(originalSlots)
+    expect(editor.layers.filter((layer) => layer.type === 'image')).toMatchObject([
+      { assetId: 'first', scale: 2, offsetX: .1 }, { assetId: 'second' },
+    ])
+  })
+
   it('将两个画布槽位中的图片互换', () => {
     const editor = useEditorStore()
     editor.setTemplate('two-columns')
@@ -87,6 +134,36 @@ describe('画布槽位图片操作', () => {
     editor.clearProject()
     expect(editor.layers).toHaveLength(0)
     expect(editor.selectedLayerId).toBeNull()
+  })
+
+  it('缩小布局时按当前画布顺序保留图片和裁切，其余图片留在素材库', () => {
+    const editor = useEditorStore()
+    editor.setTemplate('two-columns')
+    editor.addAssets([asset('first'), asset('second')])
+    editor.moveImageBetweenSlots('slot-2', 'slot-1')
+    const imageId = editor.selectedLayerId!
+    editor.updateImageTransform(imageId, { scale: 2, offsetX: 0.2 })
+
+    editor.setTemplate('single')
+
+    expect(editor.layers).toMatchObject([{ assetId: 'second', scale: 2, offsetX: 0.2 }])
+    expect(editor.assets.map((item) => item.id)).toEqual(['first', 'second'])
+  })
+
+  it('清除内容时保留背景、水印和布局', () => {
+    const editor = useEditorStore()
+    editor.setTemplate('two-columns')
+    editor.addAssets([asset('photo')])
+    editor.updateCanvas({ backgroundImage: asset('background'), watermark: {
+      ...editor.canvas.watermark,
+      text: 'Li Pic',
+      enabled: true,
+    } })
+
+    expect(editor.clearProject().map((item) => item.id)).toEqual(['photo'])
+    expect(editor.templateId).toBe('two-columns')
+    expect(editor.canvas.backgroundImage?.id).toBe('background')
+    expect(editor.canvas.watermark.text).toBe('Li Pic')
   })
 
   it('移动、缩放和删除文字形状图层', () => {

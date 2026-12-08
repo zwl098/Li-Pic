@@ -11,6 +11,11 @@ import type { CSSProperties } from 'vue'
 import { RotateCw } from '@lucide/vue'
 
 import { renderScene } from '@/core/canvasRender'
+import { arrowEndpoints, moveArrowEndpoint, resizeOverlay, rotatePoint } from '@/core/overlayGeometry'
+import type { ResizeHandle } from '@/core/overlayGeometry'
+import OverlayToolbar from '@/components/OverlayToolbar.vue'
+import { findLayoutDividers, moveLayoutDivider } from '@/core/layoutDivider'
+import type { LayoutDivider } from '@/core/layoutDivider'
 import {
   ASSET_DRAG_TYPE,
   calculateCoverPlacement,
@@ -18,10 +23,11 @@ import {
   imageResourceCache,
   processImageFiles,
 } from '@/core/imageProcessor'
-import { getAspectRatio, resolveSlotRect } from '@/core/layout'
+import { getAspectRatio, resolveCanvasSlotRect } from '@/core/layout'
 import { useEditorStore } from '@/store/editor'
 import type {
   ImageLayer,
+  LayoutSlot,
   PixelRect,
   ShapeLayer,
   TextLayer,
@@ -37,6 +43,55 @@ const renderError = ref('')
 const isDragging = ref(false)
 const dropRect = ref<PixelRect>()
 const isSlotUploading = ref(false)
+const imageMode = ref<'swap' | 'pan'>('swap')
+const editingTextId = ref<string | null>(null)
+const textDraft = ref('')
+const inlineInput = ref<HTMLInputElement>()
+const resizeHandles: ResizeHandle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
+const handlePositions = { nw: [0, 0], n: [50, 0], ne: [100, 0], e: [100, 50], se: [100, 100], s: [50, 100], sw: [0, 100], w: [0, 50] }
+let geometryDrag: { pointerId: number; layer: ShapeLayer; start: Point; handle: ResizeHandle | 'start' | 'end'; fixed?: Point } | undefined
+const dividers = computed(() => findLayoutDividers(editor.selectedTemplate.slots))
+const activeDivider = ref(false)
+let dividerDrag: { pointerId: number; divider: LayoutDivider; start: Point; slots: LayoutSlot[] } | undefined
+
+function startDivider(event: PointerEvent, divider: LayoutDivider): void {
+  const point = toCanvasPoint(event)
+  if (!point) return
+  event.preventDefault()
+  dividerDrag = { pointerId: event.pointerId, divider, start: point, slots: editor.selectedTemplate.slots.map((slot) => ({ ...slot })) }
+  activeDivider.value = true
+  ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+}
+function moveDivider(event: PointerEvent): void {
+  if (!dividerDrag || dividerDrag.pointerId !== event.pointerId) return
+  const point = toCanvasPoint(event)
+  if (!point) return
+  const { divider, start, slots } = dividerDrag
+  const delta = divider.axis === 'x' ? (point.x - start.x) / displayWidth.value : (point.y - start.y) / displayHeight.value
+  editor.adjustTemplateSlots(moveLayoutDivider(slots, divider, delta))
+}
+function endDivider(event: PointerEvent): void {
+  if (dividerDrag?.pointerId !== event.pointerId) return
+  dividerDrag = undefined
+  activeDivider.value = false
+}
+function dividerStyle(divider: LayoutDivider): CSSProperties {
+  const slots = editor.selectedTemplate.slots.filter((slot) => divider.before.includes(slot.id) || divider.after.includes(slot.id))
+  const rectangles = slots.map(getSlotRect)
+  if (!rectangles.length) return {}
+  const before = getSlotRect(editor.selectedTemplate.slots.find((slot) => slot.id === divider.before[0])!)
+  const after = getSlotRect(editor.selectedTemplate.slots.find((slot) => slot.id === divider.after[0])!)
+  const vertical = divider.axis === 'x'
+  const position = vertical ? (before.x + before.width + after.x) / 2 : (before.y + before.height + after.y) / 2
+  const start = Math.min(...rectangles.map((rect) => vertical ? rect.y : rect.x))
+  const end = Math.max(...rectangles.map((rect) => vertical ? rect.y + rect.height : rect.x + rect.width))
+  return vertical ? { left: position - 5 + 'px', top: start + 'px', width: '10px', height: end - start + 'px', cursor: 'col-resize' }
+    : { top: position - 5 + 'px', left: start + 'px', height: '10px', width: end - start + 'px', cursor: 'row-resize' }
+}
+const hasImages = computed(() => editor.layers.some((layer) => layer.type === 'image'))
+const hasEmptySlots = computed(() => editor.selectedTemplate.slots.some((slot) =>
+  !editor.layers.some((layer) => layer.type === 'image' && layer.slotId === slot.id),
+))
 const aspectRatio = computed(() => getAspectRatio(editor.canvas.ratioId))
 const selectedLayer = computed(() =>
   editor.layers.find(
@@ -175,13 +230,16 @@ function getLayerRect(layer: ImageLayer): PixelRect | undefined {
   const targetSlot = editor.selectedTemplate.slots.find(
     (item) => item.id === layer.slotId,
   )
-  if (!targetSlot) return undefined
+  return targetSlot ? getSlotRect(targetSlot) : undefined
+}
 
-  return resolveSlotRect(
+function getSlotRect(targetSlot: LayoutSlot): PixelRect {
+  return resolveCanvasSlotRect(
     targetSlot,
     displayWidth.value,
     displayHeight.value,
-    editor.canvas.gap * getStyleScale(),
+    editor.canvas,
+    editor.selectedTemplate.grid,
   )
 }
 
@@ -212,13 +270,9 @@ function hitTestSlot(
   if (!point) return undefined
 
   for (const targetSlot of editor.selectedTemplate.slots) {
-    const rect = resolveSlotRect(
-      targetSlot,
-      displayWidth.value,
-      displayHeight.value,
-      editor.canvas.gap * getStyleScale(),
-    )
+    const rect = getSlotRect(targetSlot)
     if (
+      rect.width > 0 && rect.height > 0 &&
       point.x >= rect.x &&
       point.x <= rect.x + rect.width &&
       point.y >= rect.y &&
@@ -255,11 +309,9 @@ function hitTestOverlay(event: MouseEvent): OverlayHitResult | undefined {
 
   for (const layer of overlayLayers) {
     const rect = getOverlayLayerRect(layer)
+    const local = rotatePoint({ x: point.x - rect.x - rect.width / 2, y: point.y - rect.y - rect.height / 2 }, -layer.rotate)
     if (
-      point.x >= rect.x &&
-      point.x <= rect.x + rect.width &&
-      point.y >= rect.y &&
-      point.y <= rect.y + rect.height
+      Math.abs(local.x) <= rect.width / 2 && Math.abs(local.y) <= rect.height / 2
     ) {
       return { layer, rect, point }
     }
@@ -327,8 +379,14 @@ function resizeCanvas(): void {
   if (!stage.value) return
 
   const bounds = stage.value.getBoundingClientRect()
-  const availableWidth = Math.max(1, bounds.width - 48)
-  const availableHeight = Math.max(1, bounds.height - 48)
+  const style = getComputedStyle(stage.value)
+  const horizontalPadding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight)
+  const hint = stage.value.querySelector<HTMLElement>('.canvas-hint')
+  const hintSpace = hint ? hint.offsetHeight + 13 : 0
+  const actions = stage.value.querySelector<HTMLElement>('.image-action-bar')
+  const actionSpace = actions ? actions.offsetHeight + 13 : 0
+  const availableWidth = Math.max(1, Math.min(670, bounds.width - horizontalPadding - 20))
+  const availableHeight = Math.max(1, bounds.height - parseFloat(style.paddingBottom) - hintSpace - actionSpace - 20)
   const containerRatio = availableWidth / availableHeight
 
   if (containerRatio > aspectRatio.value) {
@@ -390,6 +448,16 @@ function startOverlayHandle(event: PointerEvent, type: 'resize' | 'rotate'): voi
 }
 
 function moveOverlayHandle(event: PointerEvent): void {
+  if (geometryDrag?.pointerId === event.pointerId) {
+    const point = toCanvasPoint(event)
+    if (!point) return
+    const dimensions = { width: displayWidth.value, height: displayHeight.value }
+    const { layer, start, handle, fixed } = geometryDrag
+    editor.updateOverlayGeometry(layer.id, handle === 'start' || handle === 'end'
+      ? moveArrowEndpoint(layer, fixed!, point, handle, dimensions)
+      : resizeOverlay(layer, layer.rotate, handle, { x: point.x - start.x, y: point.y - start.y }, dimensions))
+    return
+  }
   if (!overlayHandleState || overlayHandleState.pointerId !== event.pointerId) return
   const point = toCanvasPoint(event)
   if (!point) return
@@ -417,6 +485,12 @@ function moveOverlayHandle(event: PointerEvent): void {
 }
 
 function endOverlayHandle(event: PointerEvent): void {
+  if (geometryDrag?.pointerId === event.pointerId) {
+    const target = event.currentTarget as HTMLElement
+    if (target.hasPointerCapture(event.pointerId)) target.releasePointerCapture(event.pointerId)
+    geometryDrag = undefined
+    return
+  }
   if (!overlayHandleState || overlayHandleState.pointerId !== event.pointerId) return
   event.preventDefault()
   event.stopPropagation()
@@ -425,6 +499,17 @@ function endOverlayHandle(event: PointerEvent): void {
     target.releasePointerCapture(event.pointerId)
   }
   overlayHandleState = undefined
+}
+
+function startGeometryHandle(event: PointerEvent, handle: ResizeHandle | 'start' | 'end'): void {
+  const layer = selectedOverlayLayer.value
+  const point = toCanvasPoint(event)
+  if (!layer || layer.type !== 'shape' || !point) return
+  event.preventDefault()
+  event.stopPropagation()
+  const endpoints = arrowEndpoints(layer, layer.rotate, { width: displayWidth.value, height: displayHeight.value })
+  geometryDrag = { pointerId: event.pointerId, layer: { ...layer }, start: point, handle, fixed: handle === 'start' ? endpoints[1] : endpoints[0] }
+  ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
 }
 
 function beginDrag(pointerId: number, point: Point, layer: ImageLayer, rect: PixelRect): void {
@@ -488,19 +573,20 @@ function openSlotUpload(slotId: string): void {
 
 async function onSlotFileInput(event: Event): Promise<void> {
   const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
+  const files = Array.from(input.files ?? [])
   const targetSlotId = pendingSlotId
   input.value = ''
   pendingSlotId = undefined
-  if (!file || !targetSlotId) return
+  if (targetSlotId) await importFiles(files, targetSlotId)
+}
 
+async function importFiles(files: File[], targetSlotId?: string): Promise<void> {
+  if (!files.length || isSlotUploading.value) return
   isSlotUploading.value = true
   renderError.value = ''
   try {
-    const [asset] = await processImageFiles([file])
-    if (!asset) return
-    editor.addAssetsToLibrary([asset])
-    editor.assignAssetToSlot(asset.id, targetSlotId)
+    const assets = await processImageFiles(files)
+    editor.importAssets(assets, targetSlotId)
   } catch (error) {
     renderError.value = error instanceof Error ? error.message : '图片读取失败'
   } finally {
@@ -540,7 +626,7 @@ function onPointerDown(event: PointerEvent): void {
   pointers.set(event.pointerId, hit.point)
 
   if (pointers.size === 1) {
-    if (event.pointerType === 'touch' || event.altKey) {
+    if (imageMode.value === 'pan' || event.altKey) {
       beginDrag(event.pointerId, hit.point, hit.layer, hit.rect)
     } else {
       beginReplace(event.pointerId, hit.point, hit.layer)
@@ -683,11 +769,10 @@ function onWheel(event: WheelEvent): void {
 }
 
 function onAssetDragOver(event: DragEvent): void {
-  if (!event.dataTransfer || !Array.from(event.dataTransfer.types).includes(ASSET_DRAG_TYPE)) {
-    return
-  }
+  const transfer = event.dataTransfer
+  if (!transfer || !Array.from(transfer.types).some((type) => type === ASSET_DRAG_TYPE || type === 'Files')) return
   event.preventDefault()
-  event.dataTransfer.dropEffect = 'copy'
+  transfer.dropEffect = 'copy'
   dropRect.value = hitTestSlot(event)?.rect
 }
 
@@ -698,27 +783,65 @@ function onAssetDragLeave(): void {
 function onAssetDrop(event: DragEvent): void {
   event.preventDefault()
   const assetId = event.dataTransfer?.getData(ASSET_DRAG_TYPE)
+  const files = Array.from(event.dataTransfer?.files ?? []).filter((file) => file.type.startsWith('image/'))
   const target = hitTestSlot(event)
   dropRect.value = undefined
   if (assetId && target) {
     editor.assignAssetToSlot(assetId, target.slotId)
+  } else if (files.length) {
+    void importFiles(files, target?.slotId)
+  }
+}
+
+function zoomSelected(factor: number): void {
+  if (selectedLayer.value && selectedRect.value) {
+    zoomLayer(selectedLayer.value, selectedRect.value, selectedLayer.value.scale * factor)
   }
 }
 
 function onDoubleClick(event: MouseEvent): void {
-  if (hitTestOverlay(event)) return
+  const overlay = hitTestOverlay(event)
+  if (overlay) {
+    if (overlay.layer.type === 'text') void editText(overlay.layer)
+    return
+  }
   const hit = hitTest(event)
   if (!hit) return
   editor.selectLayer(hit.layer.id)
   editor.resetImageTransform(hit.layer.id)
 }
 
+async function editText(layer: TextLayer): Promise<void> {
+  editor.selectLayer(layer.id)
+  editingTextId.value = layer.id
+  textDraft.value = layer.text
+  await nextTick()
+  inlineInput.value?.focus()
+  inlineInput.value?.select()
+}
+
+function finishTextEdit(commit = true): void {
+  if (editingTextId.value && commit) editor.updateTextLayer(editingTextId.value, { text: textDraft.value })
+  editingTextId.value = null
+}
+
+function onTextEditKey(event: KeyboardEvent): void {
+  if (event.isComposing) return
+  if (event.key === 'Enter' || event.key === 'Escape') {
+    event.preventDefault()
+    finishTextEdit(event.key === 'Enter')
+  }
+}
+
 function onKeyDown(event: KeyboardEvent): void {
+  if (!stage.value?.offsetWidth) return
   const target = event.target as HTMLElement | null
   if (
     target?.isContentEditable ||
     target?.tagName === 'INPUT' ||
-    target?.tagName === 'TEXTAREA'
+    target?.tagName === 'TEXTAREA' ||
+    target?.tagName === 'SELECT' ||
+    target?.closest('[role="dialog"]')
   ) {
     return
   }
@@ -731,6 +854,28 @@ function onKeyDown(event: KeyboardEvent): void {
   ) {
     event.preventDefault()
     editor.removeLayer(editor.selectedLayerId)
+  } else if (event.key === 'Enter' && target === canvas.value) {
+    const empty = editor.selectedTemplate.slots.find((slot) =>
+      !editor.layers.some((layer) => layer.type === 'image' && layer.slotId === slot.id),
+    )
+    if (empty) {
+      event.preventDefault()
+      openSlotUpload(empty.id)
+    }
+  } else if (selectedLayer.value && selectedRect.value && !event.altKey && !event.ctrlKey && !event.metaKey) {
+    const directions: Record<string, readonly [number, number]> = {
+      ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0],
+    }
+    const direction = directions[event.key]
+    const rect = selectedRect.value
+    if (direction && rect.width > 0 && rect.height > 0) {
+      event.preventDefault()
+      const layer = selectedLayer.value
+      const step = event.shiftKey ? 10 : 2
+      applyTransform(layer, rect, layer.scale,
+        layer.offsetX + direction[0] * step / rect.width,
+        layer.offsetY + direction[1] * step / rect.height)
+    }
   }
 }
 
@@ -745,14 +890,14 @@ async function requestRender(): Promise<void> {
     if (!canvas.value) continue
 
     try {
-      renderError.value = ''
       await renderScene(
         canvas.value,
-        editor.scene,
+        editingTextId.value ? { ...editor.scene, layers: editor.layers.filter((layer) => layer.id !== editingTextId.value) } : editor.scene,
         {
           width: displayWidth.value,
           height: displayHeight.value,
           pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+          showPlaceholders: true,
         },
         imageResourceCache,
       )
@@ -765,6 +910,11 @@ async function requestRender(): Promise<void> {
 
 watch(() => editor.canvas.ratioId, resizeCanvas)
 watch(() => editor.scene, requestRender, { deep: true })
+watch(hasImages, resizeCanvas, { flush: 'post' })
+watch(() => Boolean(selectedLayer.value), resizeCanvas, { flush: 'post' })
+watch(() => selectedOverlayLayer.value?.type, resizeCanvas, { flush: 'post' })
+watch(editingTextId, requestRender)
+watch(() => editor.selectedLayerId, () => { if (editingTextId.value !== editor.selectedLayerId) finishTextEdit() })
 
 onMounted(() => {
   resizeObserver = new ResizeObserver(resizeCanvas)
@@ -781,13 +931,14 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main
+  <section
     ref="stage"
-    class="relative grid min-h-80 min-w-0 place-items-center overflow-hidden bg-slate-100"
+    class="canvas-stage"
     aria-label="编辑画布区域"
   >
+    <div class="canvas-frame">
     <div
-      class="relative overflow-hidden shadow-xl ring-1 ring-black/5"
+      class="canvas-content"
       :style="{
         width: `${displayWidth}px`,
         height: `${displayHeight}px`,
@@ -796,9 +947,10 @@ onBeforeUnmount(() => {
       <canvas
         ref="canvas"
         class="block h-full w-full touch-none select-none"
-        :class="isDragging ? 'cursor-grabbing' : 'cursor-grab'"
+        :class="isDragging ? 'cursor-grabbing' : hasEmptySlots ? 'cursor-pointer' : 'cursor-grab'"
         role="img"
-        aria-label="当前拼图画布，拖动图片可互换，按住 Alt 拖动可调整位置"
+        tabindex="0"
+        aria-label="当前拼图画布，点击加号或按 Enter 导入图片，拖动图片可互换"
         @pointerdown="onPointerDown"
         @pointermove="onPointerMove"
         @pointerup="onPointerEnd"
@@ -807,15 +959,21 @@ onBeforeUnmount(() => {
         @dblclick="onDoubleClick"
         @dragover="onAssetDragOver"
         @dragleave="onAssetDragLeave"
-        @drop="onAssetDrop"
+        @drop.stop="onAssetDrop"
       ></canvas>
+
+      <button v-for="(divider, index) in dividers" :key="divider.axis + '-' + index" type="button"
+        class="layout-divider" :class="{ 'divider-active': activeDivider }" :style="dividerStyle(divider)"
+        :aria-label="divider.axis === 'x' ? '拖动垂直分割线' : '拖动水平分割线'"
+        @pointerdown.stop="startDivider($event, divider)" @pointermove="moveDivider"
+        @pointerup="endDivider" @pointercancel="endDivider"></button>
 
       <div
         v-if="hasSelectedLayer"
         class="pointer-events-none absolute border-2 border-brand-500 shadow-[0_0_0_1px_rgba(255,255,255,0.8)]"
         :style="selectionStyle"
       >
-        <template v-if="selectedOverlayLayer">
+        <template v-if="selectedOverlayLayer && !editingTextId">
           <span
             class="absolute left-1/2 top-[-28px] h-7 -translate-x-1/2 border-l border-dashed border-brand-500"
           ></span>
@@ -831,7 +989,15 @@ onBeforeUnmount(() => {
             <RotateCw :size="12" :stroke-width="2.5" />
           </button>
 
-          <button
+          <template v-if="selectedOverlayLayer.type === 'shape'">
+            <button v-for="handle in selectedOverlayLayer.shape === 'arrow' ? (['start', 'end'] as const) : resizeHandles"
+              :key="handle" type="button" class="overlay-resize-handle"
+              :style="{ left: (handle === 'start' ? 0 : handle === 'end' ? 100 : handlePositions[handle][0]) + '%', top: (handle === 'start' || handle === 'end' ? 50 : handlePositions[handle][1]) + '%' }"
+              :aria-label="selectedOverlayLayer.shape === 'arrow' ? (handle === 'start' ? '拖动箭头起点' : '拖动箭头终点') : '拖动缩放形状 ' + handle"
+              @pointerdown="startGeometryHandle($event, handle)" @pointermove="moveOverlayHandle"
+              @pointerup="endOverlayHandle" @pointercancel="endOverlayHandle"></button>
+          </template>
+          <button v-else
             v-for="handle in [
               '-left-1.5 -top-1.5 cursor-nwse-resize',
               '-right-1.5 -top-1.5 cursor-nesw-resize',
@@ -851,24 +1017,34 @@ onBeforeUnmount(() => {
         </template>
       </div>
 
+      <input v-if="editingTextId && selectedOverlayLayer?.type === 'text'" ref="inlineInput" v-model="textDraft"
+        class="inline-text-editor" aria-label="原地编辑文字" maxlength="100"
+        :style="{ ...selectionStyle, fontSize: selectedOverlayLayer.fontSize * getStyleScale() + 'px', color: selectedOverlayLayer.color,
+          fontFamily: selectedOverlayLayer.fontFamily, fontWeight: selectedOverlayLayer.fontWeight, textAlign: selectedOverlayLayer.textAlign }"
+        @blur="finishTextEdit()" @keydown.stop="onTextEditKey" @pointerdown.stop />
+
       <div
         v-if="dropRect"
         class="pointer-events-none absolute border-3 border-emerald-500 bg-emerald-400/20 shadow-[inset_0_0_0_2px_rgba(255,255,255,0.8)]"
         :style="dropStyle"
       ></div>
     </div>
+    </div>
 
-    <p
-      v-if="editor.assets.length === 0"
-      class="pointer-events-none absolute bottom-4 left-1/2 m-0 -translate-x-1/2 rounded-full bg-white/90 px-3 py-1.5 text-center text-xs text-slate-500 shadow-sm"
-    >
-      从左侧上传图片开始创作
-    </p>
-    <p
-      v-else-if="!hasSelectedLayer"
-      class="pointer-events-none absolute bottom-4 left-1/2 m-0 -translate-x-1/2 rounded-full bg-white/90 px-3 py-1.5 text-center text-xs text-slate-500 shadow-sm"
-    >
-      点击图层后可拖动，滚轮缩放，Delete 删除
+    <OverlayToolbar v-if="selectedOverlayLayer && !editingTextId" :layer="selectedOverlayLayer" @edit="selectedOverlayLayer?.type === 'text' && editText(selectedOverlayLayer)" />
+
+    <div v-if="selectedLayer" class="image-action-bar" role="toolbar" aria-label="单图操作">
+      <button type="button" @click="openSlotUpload(selectedLayer.slotId)">替换</button>
+      <button type="button" aria-label="缩小图片" :disabled="selectedLayer.scale <= 1" @click="zoomSelected(1 / 1.2)">−</button>
+      <span aria-live="polite">{{ Math.round(selectedLayer.scale * 100) }}%</span>
+      <button type="button" aria-label="放大图片" :disabled="selectedLayer.scale >= 5" @click="zoomSelected(1.2)">＋</button>
+      <button type="button" @click="editor.resetImageTransform(selectedLayer.id)">还原</button>
+      <button type="button" :aria-pressed="imageMode === 'pan'" @click="imageMode = imageMode === 'pan' ? 'swap' : 'pan'">{{ imageMode === 'pan' ? '平移模式' : '换图模式' }}</button>
+      <button type="button" class="image-delete" @click="editor.removeLayer(selectedLayer.id)">删除</button>
+    </div>
+
+    <p v-if="hasImages" class="canvas-hint">
+      {{ imageMode === 'pan' ? '拖动调整裁切；双指或滚轮缩放。' : '拖动交换图片；切换平移模式调整裁切。' }} Alt + 拖动或方向键也可平移。
     </p>
     <p
       v-if="renderError"
@@ -882,8 +1058,9 @@ onBeforeUnmount(() => {
       class="hidden"
       type="file"
       accept="image/*"
+      multiple
       :disabled="isSlotUploading"
       @change="onSlotFileInput"
     />
-  </main>
+  </section>
 </template>
